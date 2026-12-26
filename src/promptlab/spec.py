@@ -70,7 +70,7 @@ def load(path) -> Spec:
         levers.append(Lever(name, tuple(levels), setting))
     items = raw["items"]
     if isinstance(items, str):
-        with (path.parent / items).open(encoding="utf8", newline="") as f:
+        with (path.parent / items).open(encoding="utf-8-sig", newline="") as f:
             items = list(csv.DictReader(f))
     if len(items) < 2 or "answer" not in items[0]:
         raise ValueError("at least two items with an 'answer' are needed")

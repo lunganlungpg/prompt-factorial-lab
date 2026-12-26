@@ -67,6 +67,7 @@ def http_model(
             time.sleep(2**attempt * 0.5)
         raise AssertionError
 
+    call.label = f"{model} at {url}"
     return call
 
 
@@ -83,9 +84,11 @@ def run(
 
     Every version answers the same items, in random order over time. Answers are kept in `store`;
     a second call only sends what is missing. `max_calls` stops before anything is sent.
+    Answers belong to one model: a function with the attribute `label` (`http_model` sets it) only
+    gets back its own answers.
     """
     score = score or SCORES[spec.score]
-    store = Path(store)
+    store, label = Path(store), getattr(model, "label", "")
     known = {}
     if store.exists():
         for line in store.read_text(encoding="utf8").splitlines():
@@ -95,7 +98,8 @@ def run(
     for i in range(spec.design.runs):
         for j, item in enumerate(spec.items):
             prompt, settings = spec.prompt(i, item), spec.settings(i)
-            text = json.dumps([prompt, settings], sort_keys=True, ensure_ascii=False)
+            what = [prompt, settings, label] if label else [prompt, settings]
+            text = json.dumps(what, sort_keys=True, ensure_ascii=False)
             jobs.append((i, j, prompt, settings, hashlib.sha256(text.encode()).hexdigest()[:24]))
     todo = {job[4]: job for job in jobs if job[4] not in known}
     if max_calls is not None and len(todo) > max_calls:
@@ -109,7 +113,7 @@ def run(
     with store.open("a", encoding="utf8") as f, ThreadPoolExecutor(workers) as pool:
         for job, answer in pool.map(one, queue):
             known[job[4]] = answer
-            line = {"key": job[4], "run": job[0], "item": job[1], "answer": answer}
+            line = {"key": job[4], "model": label, "run": job[0], "item": job[1], "answer": answer}
             f.write(json.dumps(line, ensure_ascii=False) + "\n")
             f.flush()
     Y = np.empty((spec.design.runs, len(spec.items)))
