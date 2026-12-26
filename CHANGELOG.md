@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The live page is easier to read and to use: darker links. It passes the axe-core check for WCAG 2.2 AA.
+
 - Fixed: after a failed call all remaining calls were still sent and paid, and their answers were thrown away. Now nothing new is sent and every answer that arrives is stored.
 - A last line of the store that was cut off by a crash no longer blocks the next run.
 
