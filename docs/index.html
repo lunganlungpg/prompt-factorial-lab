@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prompt-factorial-lab: Which part of the prompt matters?</title>
+<meta name="description" content="Fractional factorial experiments for prompts and agent settings: change many things at once and still see what each one does.">
+<style>
+:root{--bg:#fff;--panel:#f7f7f5;--ink:#191919;--muted:#5f5f5f;--line:#dcdcd8;--grid:#e7e7e7;--s1:#257de0;--s2:#e0601f;--s3:#009e7f;--grey:#9a9a9a;--cell:#ecebe6}
+@media (prefers-color-scheme:dark){:root{--bg:#191919;--panel:#222;--ink:#efefef;--muted:#a8a8a8;--line:#3b3b3b;--grid:#303030;--s1:#4b9cf2;--s2:#e06a2c;--s3:#10a585;--grey:#7d7d7d;--cell:#333}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Georgia,"Times New Roman",serif}
+main{max-width:960px;margin:0 auto;padding:32px 16px 64px}h1{font-size:1.9rem;line-height:1.25;margin:0 0 .4em}h2{font-size:1.35rem;margin:2.2em 0 .3em;padding-top:.6em;border-top:1px solid var(--line)}
+p{max-width:46em;margin:.5em 0 1em}a{color:var(--s1)}nav{font:14px system-ui,sans-serif;display:flex;flex-wrap:wrap;gap:6px 18px;margin:1em 0}
+.demo{font:14px/1.45 system-ui,sans-serif;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px;margin-bottom:14px}
+.c{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:end;margin-bottom:10px}
+label{display:flex;flex-direction:column;gap:2px;color:var(--muted);flex:1 1 150px;max-width:230px}
+output{color:var(--ink);font-variant-numeric:tabular-nums}input[type=range]{width:100%;min-height:28px;accent-color:var(--s1)}
+select,button{font:inherit;font-size:15px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:8px 12px;min-height:42px}button{cursor:pointer}button:hover{border-color:var(--s1)}
+:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
+svg{display:block;width:100%;height:auto;touch-action:pan-y}svg text{font:12px system-ui,sans-serif;fill:var(--muted)}svg text.i{fill:var(--ink)}svg text.m{text-anchor:middle;dominant-baseline:central}
+.stats{display:flex;flex-wrap:wrap;gap:6px 28px;margin:10px 0}.stats b{display:block;font-size:1.25rem;font-weight:600;font-variant-numeric:tabular-nums}.stats span{color:var(--muted);font-size:13px}
+.key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px;color:var(--muted);margin:4px 0}.key i{display:inline-block;width:18px;height:3px;margin-right:6px;vertical-align:middle}.key i.b{height:12px;width:12px;border-radius:2px}
+.note{color:var(--muted);font-size:13px;margin:.6em 0 0;max-width:none}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px 24px}.two h3{font-size:14px;margin:0 0 6px;font-weight:600}
+.wrap{position:relative}.tip{position:absolute;pointer-events:none;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:4px 8px;font-size:12px;color:var(--ink);white-space:nowrap;display:none}
+table{border-collapse:collapse;font:14px system-ui,sans-serif}td,th{border-bottom:1px solid var(--line);padding:5px 14px 5px 0;text-align:right;font-variant-numeric:tabular-nums}th{color:var(--muted);font-weight:500}td:first-child,th:first-child{text-align:left}
+</style>
+</head>
+<body><main>
+<h1>Which part of the prompt matters?</h1>
+<p>Most people improve a prompt by changing one thing at a time. That wastes answers: each comparison uses only a small part of them. A factorial experiment changes many things at once in a balanced plan, and every answer counts for every question.</p>
+<nav><a href="#plan">Plan yours</a><a href="#cost">Why it is cheaper</a><a href="#sim">Watch it work</a><a href="https://github.com/lunganlungpg/prompt-factorial-lab/blob/main/docs/methods.md">Maths</a><a href="https://github.com/lunganlungpg/prompt-factorial-lab">Code</a></nav>
+<section id="plan"><h2>1. Plan your own experiment</h2>
+<p>One lever per line: its name, then the text when it is off, then the text when it is on. Send each prompt below with the same test questions, enter the share of right answers, and read the effects. Nothing leaves this page.</p>
+<div class="demo"><label style="max-width:none">Levers: name | off | on<textarea id="lev" rows="7"></textarea></label>
+<label style="max-width:none;margin-top:8px">Rest of the prompt<textarea id="rest" rows="2">Classify this support ticket as billing, bug or question: {ticket}</textarea></label>
+<div class="c" style="margin-top:10px"><label>Prompts at most<select id="max"><option>8</option><option selected>16</option></select></label><label>Test questions per prompt<input type="number" id="q" value="50" min="2" max="5000"></label><button id="fill">Try with invented scores</button><button id="copy">Copy all prompts</button></div>
+<p class="note" id="kind"></p><div id="runs" class="scroll"></div><div id="res"></div></div></section>
+<section id="cost"><h2>2. Why it is cheaper</h2>
+<p>With N answers in total, a factorial compares N/2 with N/2 for every lever. Changing one lever at a time compares N/(k+1) with N/(k+1). The bars show the answers needed for the same precision.</p>
+<div class="demo"><div class="c"><label>Levers <output id="k-o"></output><input type="range" id="k" min="2" max="15" value="7"></label><label>Error wanted, points <output id="se-o"></output><input type="range" id="se" min="1" max="6" step="0.5" value="3"></label></div><div id="bars"></div><p class="note" id="cn"></p></div></section>
+<section id="sim"><h2>3. Watch it work</h2>
+<p>A pretend model with seven levers. Three of them really matter, and two of these partly replace each other. The program knows the truth and draws the answers at random.</p>
+<div class="demo"><div class="c"><label>Answers in total <output id="N-o"></output><input type="range" id="N" min="160" max="3200" step="160" value="1280"></label><label>How much questions differ <output id="sd-o"></output><input type="range" id="sd" min="0" max="3" step="0.5" value="1.5"></label><button id="again">Run again</button></div>
+<div class="two"><div><h3>16 prompts, all levers at once</h3><div id="fa"></div></div><div><h3>8 prompts, one lever at a time</h3><div id="oa"></div></div></div>
+<div id="key"></div><p class="note" id="sn"></p></div></section>
+<style>textarea,input[type=number]{width:100%;font:14px/1.5 ui-monospace,monospace;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:8px}.scroll{overflow-x:auto}.scroll td:nth-child(2){text-align:left;min-width:300px;font-size:13px;white-space:pre-wrap}.scroll input{width:76px;padding:6px}</style>
+</main>
+<script>
+/* small helpers: matrices, random numbers, charts */
+const $=id=>document.getElementById(id),val=id=>+$(id).value,out=(id,t)=>{$(id+'-o').textContent=t};
+const fmt=(x,d=2)=>Number.isFinite(x)?x.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}).replace('-','−'):'–';
+const rng=s=>()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const gauss=u=>Math.sqrt(-2*Math.log(1-u()))*Math.cos(2*Math.PI*u());
+const shuffle=(a,u)=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(u()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const range=n=>Array.from({length:n},(_,i)=>i),zeros=(n,m)=>range(n).map(()=>new Array(m).fill(0));
+const T=A=>A[0].map((_,j)=>A.map(r=>r[j]));
+const mul=(A,B)=>{const m=B[0].length;return A.map(r=>{const o=new Array(m).fill(0);r.forEach((a,k)=>{if(a)for(let j=0;j<m;j++)o[j]+=a*B[k][j]});return o})};
+function inv(A){const n=A.length,M=A.map((r,i)=>[...r,...range(n).map(j=>+(i===j))]);for(let c=0;c<n;c++){let p=c;for(let r=c+1;r<n;r++)if(Math.abs(M[r][c])>Math.abs(M[p][c]))p=r;if(Math.abs(M[p][c])<1e-12)return null;[M[c],M[p]]=[M[p],M[c]];const d=M[c][c];for(let j=c;j<2*n;j++)M[c][j]/=d;for(let r=0;r<n;r++)if(r!==c&&M[r][c]){const f=M[r][c];for(let j=c;j<2*n;j++)M[r][j]-=f*M[c][j]}}return M.map(r=>r.slice(n))}
+const trace=A=>A.reduce((s,r,i)=>s+r[i],0);
+function ticks(a,b,n=5){const r=(b-a)/n,p=10**Math.floor(Math.log10(r)),s=[1,2,5,10].find(k=>k*p>=r*.999)*p,o=[];for(let t=Math.ceil(a/s-1e-9)*s;t<=b+s*1e-9;t+=s)o.push(+t.toPrecision(12));return o}
+const short=t=>Math.abs(t)>=1e5?t.toLocaleString('en-US',{notation:'compact'}):(''+(+t.toPrecision(6))).replace('-','−');
+/* line and point chart: {x:[a,b], y:[a,b], xl, yl, h, series:[{name,color,pts,dash,dots,area}], marks:[{x|y,label}], fx, fy} */
+function chart(id,o){const el=$(id),W=Math.max(320,Math.min(900,el.clientWidth||640)),H=o.h||270,L=58,R=16,TT=26,B=42,X=v=>L+(v-o.x[0])/(o.x[1]-o.x[0])*(W-L-R),Y=v=>H-B-(v-o.y[0])/(o.y[1]-o.y[0])*(H-B-TT),cl=v=>Math.max(o.y[0],Math.min(o.y[1],v));
+const fx=o.fx||short,fy=o.fy||short;let s='';
+for(const t of(o.yt||ticks(...o.y)))s+=`<line x1="${L}" x2="${W-R}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--grid)"/><text x="${L-8}" y="${Y(t)+4}" text-anchor="end">${fy(t)}</text>`;
+for(const t of(o.xt||ticks(...o.x,W<500?4:7)))s+=`<text x="${X(t)}" y="${H-B+18}" text-anchor="middle">${fx(t)}</text>`;
+s+=`<line x1="${L}" x2="${W-R}" y1="${H-B}" y2="${H-B}" stroke="var(--grey)"/><text x="${(L+W-R)/2}" y="${H-6}" text-anchor="middle">${o.xl||''}</text><text x="${L-46}" y="14">${o.yl||''}</text>`;
+for(const m of o.marks||[]){if('x' in m&&m.x>=o.x[0]&&m.x<=o.x[1]){const e=X(m.x)>W*.7;s+=`<line x1="${X(m.x)}" x2="${X(m.x)}" y1="${TT}" y2="${H-B}" stroke="var(--grey)" stroke-dasharray="3 3"/><text class="i" x="${X(m.x)+(e?-5:5)}" y="${TT+10}" text-anchor="${e?'end':'start'}">${m.label||''}</text>`}
+if('y' in m&&m.y>=o.y[0]&&m.y<=o.y[1])s+=`<line x1="${L}" x2="${W-R}" y1="${Y(m.y)}" y2="${Y(m.y)}" stroke="var(--grey)" stroke-dasharray="3 3"/><text class="i" x="${W-R}" y="${Y(m.y)-5}" text-anchor="end">${m.label||''}</text>`}
+for(const q of o.series){const p=q.pts.filter(a=>Number.isFinite(a[1]));if(q.dots)for(const a of p)s+=`<circle cx="${X(a[0]).toFixed(1)}" cy="${Y(cl(a[1])).toFixed(1)}" r="${q.r||4}" fill="${q.color}" stroke="var(--panel)" stroke-width="1.5"${a[2]?`><title>${a[2]}</title></circle>`:'/>'}`;
+if(!q.dots||q.line)s+=`<path d="${p.map((a,i)=>(i?'L':'M')+X(a[0]).toFixed(1)+' '+Y(cl(a[1])).toFixed(1)).join('')}" fill="none" stroke="${q.color}" stroke-width="2"${q.dash?' stroke-dasharray="6 4"':''}/>`}
+el.className='wrap';el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${o.alt||o.yl||''}">${s}<line class="h" y1="${TT}" y2="${H-B}" stroke="var(--grey)" visibility="hidden"/></svg><div class="tip"></div>`;
+const L0=o.series.filter(q=>!q.dots||q.line);if(!L0.length)return;const v=el.firstChild,h=v.querySelector('.h'),tip=el.lastChild;
+v.onpointermove=e=>{const b=v.getBoundingClientRect(),x=o.x[0]+((e.clientX-b.left)*W/b.width-L)/(W-L-R)*(o.x[1]-o.x[0]);if(x<o.x[0]||x>o.x[1]){v.onpointerleave();return}const nr=q=>q.pts.reduce((a,c)=>Math.abs(c[0]-x)<Math.abs(a[0]-x)?c:a),a=nr(L0[0]);h.setAttribute('x1',X(a[0]));h.setAttribute('x2',X(a[0]));h.setAttribute('visibility','visible');tip.innerHTML=(o.xn||'')+' '+fx(a[0])+L0.map(q=>`<br>${q.name}: ${(o.ft||fy)(nr(q)[1])}`).join('');tip.style.display='block';const px=X(a[0])*b.width/W;tip.style.left=Math.max(0,Math.min(b.width-tip.offsetWidth,px+10))+'px';tip.style.top='26px'};
+v.onpointerleave=()=>{h.setAttribute('visibility','hidden');tip.style.display='none'}}
+const key=(id,k)=>{$(id).className='key';$(id).innerHTML=k.map(([c,t,b])=>`<span><i${b?' class="b"':''} style="background:${c}"></i>${t}</span>`).join('')};
+const stats=(id,s)=>{$(id).className='stats';$(id).innerHTML=s.map(([v,t])=>`<div><b>${v}</b><span>${t}</span></div>`).join('')};
+/* field map: cell(r,c) gives null or {t:text, a:strength 0..1, color, b:border, title} */
+function field(id,R,C,cell,click,max=460){const w=44,el=$(id);let s='';for(let r=0;r<R;r++)for(let c=0;c<C;c++){const q=cell(r,c);const at=`x="${c*w+1.5}" y="${r*w+1.5}" width="${w-3}" height="${w-3}" rx="3"`;
+if(!q){s+=`<g data-r="${r}" data-c="${c}"><rect ${at} fill="transparent" stroke="var(--line)" stroke-dasharray="3 3"/></g>`;continue}
+s+=`<g data-r="${r}" data-c="${c}"><rect ${at} fill="var(--cell)"/>${q.a?`<rect ${at} fill="${q.color||'var(--s1)'}" opacity="${Math.min(1,q.a).toFixed(3)}"/>`:''}${q.b?`<rect ${at} fill="none" stroke="${q.b}" stroke-width="3"/>`:''}<text class="m i" x="${c*w+w/2}" y="${r*w+w/2}" style="font-size:${(''+(q.t??'')).length>2?12:15}px${q.ink?';fill:'+q.ink:''}">${q.t??''}</text>${q.title?`<title>${q.title}</title>`:''}</g>`}
+el.innerHTML=`<svg viewBox="0 0 ${C*w} ${R*w}" style="max-width:${Math.min(max,C*w)}px${click?';cursor:pointer':''}" role="img" aria-label="Field layout">${s}</svg>`;if(click)el.firstChild.onclick=e=>{const g=e.target.closest('g');if(g)click(+g.dataset.r,+g.dataset.c)}}
+let bars=(id,rows,o={})=>{const el=$(id),W=Math.max(320,Math.min(900,el.clientWidth||640)),h=30,L=o.left||150,R=64,m=o.max||Math.max(...rows.map(r=>r[1]).filter(Number.isFinite)),H=rows.length*h+6;el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${o.alt||'Bar chart'}">`+rows.map(([n,v,c],i)=>{const b=Number.isFinite(v)?Math.max(0,Math.min(1,v/m))*(W-L-R):0,rx=o.ref!=null?o.ref/m*(W-L-R):-1,tx=rx>=b-1&&rx<b+44?rx+6:b+6;return`<text class="i" x="${L-8}" y="${i*h+20}" text-anchor="end">${n}</text><rect x="${L}" y="${i*h+7}" width="${b.toFixed(1)}" height="18" rx="3" fill="${c||'var(--s1)'}"><title>${n}: ${(o.f||fmt)(v)}</title></rect><text class="i" x="${L+tx}" y="${i*h+20}">${(o.f||fmt)(v)}</text>`}).join('')+(o.ref!=null?`<line x1="${L+o.ref/m*(W-L-R)}" x2="${L+o.ref/m*(W-L-R)}" y1="2" y2="${H-2}" stroke="var(--ink)" stroke-dasharray="3 3"/>`:'')+'</svg>'};
+const live=(ids,f)=>{ids.forEach(i=>$(i).oninput=f);window.addEventListener('resize',f);f()};
+const GEN={'8,4':['ABC'],'8,5':['AB','AC'],'8,6':['AB','AC','BC'],'8,7':['AB','AC','BC','ABC'],'16,5':['ABCD'],'16,6':['ABC','BCD'],'16,7':['ABC','BCD','ACD'],'16,8':['BCD','ACD','ABC','ABD']};
+function design(k,max){const full=m=>range(2**m).map(i=>range(m).map(j=>i>>j&1?1:-1));if(2**k<=max)return{X:full(k),res:99};for(const r of max>=16?[16,8]:[8]){const g=GEN[r+','+k];if(g)return{X:full(Math.log2(r)).map(x=>[...x,...g.map(w=>[...w].reduce((s,c)=>s*x['ABCD'.indexOf(c)],1))]),res:r===8?(k===4?4:3):k===5?5:4}}return null}
+function effects(X,names,Y,se){const k=names.length,T=range(k).map(i=>[i]);for(let i=0;i<k;i++)for(let j=i+1;j<k;j++)T.push([i,j]);const seen={},o=[];for(const t of T){const c=X.map(r=>t.reduce((s,i)=>s*r[i],1)),h=c.map(v=>v*c[0]).join();const nm=t.map(i=>names[i]).join(' × ');if(h in seen){seen[h].also.push(nm);continue}const e={name:nm,t,also:[],v:2*c.reduce((s,v,i)=>s+v*Y[i],0)/X.length};seen[h]=e;o.push(e)}return o.sort((a,b)=>Math.abs(b.v)-Math.abs(a.v))}
+const esc=t=>t.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+$('lev').value='persona | | You are an experienced support agent.\nsteps | | Think step by step before you answer.\nexamples | | Example: "I was charged twice" is billing.\nformat | | Answer with one word.\npolite | | Please.\nwarning | | A wrong answer costs a customer.';
+let score=[],D=null,L=[];
+function levers(){return $('lev').value.split('\n').map(l=>l.split('|').map(x=>x.trim())).filter(l=>l[0]).map(l=>({n:l[0],off:l[1]||'',on:l[2]||''}))}
+const prompt=r=>[...L.map((l,j)=>D.X[r][j]>0?l.on:l.off),$('rest').value].filter(Boolean).join(' ');
+function plan(){L=levers();D=L.length>1&&L.length<9?design(L.length,val('max')):null;$('res').innerHTML='';if(!D){$('kind').textContent=L.length>8?'At most 8 levers on this page. The Python package takes up to 23.':L.length<2?'At least two levers, please.':'8 levers need 16 prompts.';$('runs').innerHTML='';return}
+const n=D.X.length;score=score.length===n?score:Array(n).fill('');$('kind').textContent=`${n} prompts instead of ${2**L.length}. `+(D.res===99?'All combinations: every effect is clear.':D.res===5?'Single levers and pairs are all clear.':D.res===4?'Single levers are clear. Some pairs cannot be told apart from other pairs.':'Careful: single levers cannot be told apart from some pairs. Allow 16 prompts if you can.');
+$('runs').innerHTML='<table><tr><th>No.</th><th style="text-align:left">Prompt</th><th>Right, %</th></tr>'+range(n).map(r=>`<tr><td>${r+1}</td><td>${esc(prompt(r))}</td><td><input type="number" min="0" max="100" data-r="${r}" value="${score[r]}" aria-label="Right answers of prompt ${r+1} in percent"></td></tr>`).join('')+'</table>';
+$('runs').querySelectorAll('input').forEach(i=>i.oninput=()=>{score[+i.dataset.r]=i.value;result()});result()}
+function result(){const y=score.map(v=>v===''?NaN:+v);if(!D||y.some(v=>!(v>=0&&v<=100))){$('res').innerHTML=score.some(v=>v!=='')?'<p class="note">The effects appear when all scores are filled in.</p>':'';return}
+const m=y.reduce((a,b)=>a+b)/y.length,N=y.length*Math.max(2,val('q')),se=200*Math.sqrt(Math.max(.25,m*(100-m)/100)/100/N),E=effects(D.X,L.map(l=>esc(l.n)),y).slice(0,10),b=E.filter(e=>e.t.length===1&&e.v>2*se).map(e=>e.name);
+$('res').innerHTML='<h3 style="font-size:14px;margin:16px 0 4px">Effects in points, strongest first</h3><div id="par"></div>'+`<p class="note">Changes below ${fmt(2*se,1)} points may be chance. ${b.length?'Worth keeping: <b>'+b.join(', ')+'</b>.':'No lever clearly raises the score.'} ${E.some(e=>e.also.length)?'* '+E.filter(e=>e.also.length).slice(0,3).map(e=>`${e.name} cannot be told apart from ${e.also.join(', ')}`).join('; ')+'.':''}</p>`;
+bars('par',E.map(e=>[e.name+(e.also.length?' *':''),Math.abs(e.v),Math.abs(e.v)<2*se?'var(--grey)':e.v>0?'var(--s1)':'var(--s2)']),{left:170,max:Math.max(4,...E.map(e=>Math.abs(e.v)))*1.05,f:v=>{const e=E.find(q=>Math.abs(q.v)===v);return(e&&e.v<0?'−':'+')+fmt(v,1)}})}
+$('lev').oninput=$('rest').oninput=$('max').oninput=plan;$('q').oninput=result;
+$('fill').onclick=()=>{if(!D)return;const u=rng(Date.now()),n=Math.max(2,val('q'));score=D.X.map(x=>{const p=1/(1+Math.exp(-(.3+(x[1]>0?.8:0)+(x[2]>0?.5:0)-(x[3]>0?.4:0))));let s=0;for(let i=0;i<n;i++)s+=u()<p;return Math.round(1000*s/n)/10});plan()};
+$('copy').onclick=async()=>{if(!D)return;try{await navigator.clipboard.writeText(range(D.X.length).map(r=>`### ${r+1}\n${prompt(r)}`).join('\n\n'));$('copy').textContent='Copied'}catch{$('copy').textContent='Copying is blocked here'}setTimeout(()=>$('copy').textContent='Copy all prompts',1500)};
+function cost(){const k=val('k'),s=val('se')/100;out('k',k);out('se',fmt(val('se'),1));const F=4*.25/s/s,r=[['all levers at once',F],['one at a time, large baseline',F*(1+Math.sqrt(k))**2/4,'var(--s2)'],['one at a time',F*(k+1)/2,'var(--s2)']];bars('bars',r,{left:190,f:v=>fmt(Math.ceil(v/10)*10,0)});$('cn').textContent=`One at a time needs ${fmt((k+1)/2,1)} times as many answers: the factorial saves ${fmt(100-200/(k+1),0)} %. For scores near 50 % and questions of equal difficulty.`}
+live(['k','se'],cost);
+const NM=['persona','steps','examples','format','polite','temperature','context'],TR=x=>.3+.7*x[1]+.5*x[2]-.4*x[5]-.5*x[1]*x[2];let sseed=1;
+function acc(x,sd){let s=0,w=0;for(let z=-4;z<=4;z+=.1){const g=Math.exp(-z*z/2);s+=g/(1+Math.exp(-(TR(x)+sd*z)));w+=g}return s/w}
+function sim(){const N=val('N'),sd=val('sd');out('N',N);out('sd',fmt(sd,1));const u=rng(sseed*7919),X=design(7,16).X,O=[Array(7).fill(-1),...range(7).map(i=>range(7).map(j=>i===j?1:-1))];
+const go=M=>{const n=Math.floor(N/M.length),Y=M.map(()=>new Uint8Array(n));for(let i=0;i<n;i++){const b=sd*gauss(u);M.forEach((r,m)=>Y[m][i]=u()<1/(1+Math.exp(-(TR(r.map(v=>v>0?1:0))+b))))}return Y},mean=a=>a.reduce((s,v)=>s+v,0)/a.length,sdv=a=>{const m=mean(a);return Math.sqrt(a.reduce((s,v)=>s+(v-m)**2,0)/(a.length-1))};
+const Y=go(X),Z=go(O),all=range(128).map(i=>range(7).map(j=>i>>j&1)),V=all.map(x=>acc(x,sd)),tr=range(7).map(j=>100*(mean(V.filter((_,i)=>all[i][j]))-mean(V.filter((_,i)=>!all[i][j])))),t1=range(7).map(j=>100*(V[2**j]-V[0]));
+const one=(w,t)=>range(7).map(j=>{const d=w(j),n=d.length;return[100*mean(d),100*sdv(d)/Math.sqrt(n),t[j]]}),A=one(j=>range(Y[0].length).map(i=>X.reduce((s,r,m)=>s+r[j]*Y[m][i],0)/8),tr),B=one(j=>range(Z[0].length).map(i=>Z[j+1][i]-Z[0][i]),t1);
+const plot=(id,R)=>{const W=420,h=30,l=96,S=v=>l+(Math.max(-26,Math.min(26,v))+26)/52*(W-l-10);$(id).innerHTML=`<svg viewBox="0 0 ${W} ${7*h+30}" role="img" aria-label="Estimated effects with 95 % intervals"><line x1="${S(0)}" x2="${S(0)}" y1="0" y2="${7*h}" stroke="var(--grey)"/>`+[-20,-10,10,20].map(v=>`<line x1="${S(v)}" x2="${S(v)}" y1="0" y2="${7*h}" stroke="var(--grid)"/><text x="${S(v)}" y="${7*h+18}" text-anchor="middle">${short(v)}</text>`).join('')+`<text x="${S(0)}" y="${7*h+18}" text-anchor="middle">0</text>`+R.map(([v,s,t],j)=>{const y=j*h+15,c=Math.abs(v)>1.96*s?'var(--s1)':'var(--grey)';return`<text class="i" x="${l-8}" y="${y+4}" text-anchor="end">${NM[j]}</text><line x1="${S(v-1.96*s)}" x2="${S(v+1.96*s)}" y1="${y}" y2="${y}" stroke="${c}" stroke-width="3"/><circle cx="${S(v)}" cy="${y}" r="5" fill="${c}"/><path d="M${S(t)} ${y-9}v18" stroke="var(--s2)" stroke-width="3"/>`}).join('')+'</svg>'};
+plot('fa',A);plot('oa',B);const w=R=>mean(R.map(r=>1.96*r[1]));$('sn').textContent=`Points of accuracy. The intervals are ${fmt(w(B)/w(A),1)} times as wide with one lever at a time, for the same ${fmt(N,0)} answers.`}
+key('key',[['var(--s1)','clear effect'],['var(--grey)','not clear'],['var(--s2)','truth']]);live(['N','sd'],sim);$('again').onclick=()=>{sseed++;sim()};plan();
+</script>
+</body>
+</html>
