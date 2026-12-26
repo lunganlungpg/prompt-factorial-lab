@@ -206,3 +206,39 @@ def test_command_line(tmp_path, capsys):
     args += ["--store", str(tmp_path / "r.jsonl"), "--report", str(tmp_path / "r.html")]
     assert main(args) == 0
     assert (tmp_path / "r.html").read_text(encoding="utf8").startswith("<!DOCTYPE html>")
+
+
+def test_every_model_gets_its_own_answers(tmp_path):
+    """The store used to give the answers of the first model to the second one."""
+    spec = P.load(SPEC)
+    sent = []
+
+    def make(label, answer):
+        def model(prompt, **settings):
+            sent.append(label)
+            return answer
+
+        model.label = label
+        return model
+
+    store = tmp_path / "r.jsonl"
+    good, bad = make("small", "no idea"), make("large", "42")
+    P.run(spec, good, store)
+    first = len(sent)
+    P.run(spec, bad, store)
+    assert sent.count("large") == first  # nothing was taken from the other model
+    P.run(spec, good, store)
+    P.run(spec, bad, store)
+    assert len(sent) == 2 * first  # and nothing is paid twice
+    lines = [json.loads(x) for x in store.read_text(encoding="utf8").splitlines()]
+    assert {(x["model"], x["answer"]) for x in lines} == {("small", "no idea"), ("large", "42")}
+    assert P.http_model("a", "http://x").label != P.http_model("b", "http://x").label
+
+
+def test_items_saved_by_a_spreadsheet(tmp_path):
+    spec = "template: '{hint} {question}'\nlevers: {hint: ['', 'Think.']}\nitems: items.csv\ndesign: {kind: full}\n"
+    (tmp_path / "s.yaml").write_text(spec)
+    (tmp_path / "items.csv").write_text("question,answer\n1+1,2\n2+2,4\n", encoding="utf-8-sig")
+    assert (
+        P.load(tmp_path / "s.yaml").prompt(1, P.load(tmp_path / "s.yaml").items[0]) == "Think. 1+1"
+    )
