@@ -1,5 +1,6 @@
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -242,3 +243,42 @@ def test_items_saved_by_a_spreadsheet(tmp_path):
     assert (
         P.load(tmp_path / "s.yaml").prompt(1, P.load(tmp_path / "s.yaml").items[0]) == "Think. 1+1"
     )
+
+
+def test_a_failed_call_loses_no_answer_and_stops_the_bill(tmp_path):
+    """All remaining calls used to be sent and paid, and their answers thrown away."""
+    spec, sent, lock = P.load(SPEC), [], threading.Lock()
+    broken = [True]
+
+    def model(prompt, **settings):
+        with lock:
+            sent.append(prompt)
+            number = len(sent)
+        time.sleep(0.001)
+        if broken[0] and number == 20:
+            raise RuntimeError("the service answered 401")
+        return "42"
+
+    store, workers = tmp_path / "r.jsonl", 4
+    with pytest.raises(RuntimeError, match="401.* answers are stored, .* missing: run again"):
+        P.run(spec, model, store, workers=workers, rng=1)
+    first = len(sent)
+    assert first < 20 + 3 * workers < spec.calls  # nothing new was sent after the failure
+    stored = len(store.read_text(encoding="utf8").splitlines())
+    assert stored == first - 1  # every answer except the failed one
+    broken[0] = False
+    P.run(spec, model, store, workers=workers, rng=2)
+    assert len(sent) == len(set(sent)) + 1  # only the failed call was repeated
+
+
+def test_a_line_that_was_cut_off(tmp_path):
+    spec, store = P.load(SPEC), tmp_path / "r.jsonl"
+    P.run(spec, lambda prompt, **_: "42", store)
+    text = store.read_text(encoding="utf8")
+    store.write_text(text[:-9], encoding="utf8")
+    calls = []
+    P.run(spec, lambda prompt, **_: calls.append(1) or "42", store)
+    assert len(calls) == 1 and store.read_text(encoding="utf8").count("\n") == text.count("\n")
+    store.write_text("{broken\n" + text, encoding="utf8")
+    with pytest.raises(ValueError, match="line 1 cannot be read"):
+        P.run(spec, lambda prompt, **_: "42", store)
