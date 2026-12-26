@@ -1,0 +1,12 @@
+name: Which hints help with sums?
+template: |
+  {persona}{steps}{format}{polite}What is {question}?
+levers:
+  persona: ["", "You are a careful accountant. "]
+  steps: ["", "Think step by step. "]
+  format: ["", "Reply with only the number. "]
+  polite: ["", "Please. "]
+  temperature: {setting: [0.0, 1.0]}
+items: sums.csv
+score: number
+design: {runs: 16}
