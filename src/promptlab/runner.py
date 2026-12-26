@@ -8,7 +8,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import numpy as np
@@ -71,6 +71,23 @@ def http_model(
     return call
 
 
+def _stored(store: Path) -> dict[str, str]:
+    """Answers on disk. A last line that was cut off, for example by a crash, is removed."""
+    if not store.exists():
+        return {}
+    known, lines = {}, store.read_text(encoding="utf8").splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        try:
+            r = json.loads(line)
+        except json.JSONDecodeError:
+            if i < len(lines) - 1:
+                raise ValueError(f"{store}, line {i + 1} cannot be read") from None
+            store.write_text("".join(lines[:-1]), encoding="utf8")
+            break
+        known[r["key"]] = r["answer"]
+    return known
+
+
 def run(
     spec: Spec,
     model: Model,
@@ -86,14 +103,13 @@ def run(
     a second call only sends what is missing. `max_calls` stops before anything is sent.
     Answers belong to one model: a function with the attribute `label` (`http_model` sets it) only
     gets back its own answers.
+
+    If a call fails for good, no new call is sent, the answers of the calls under way are stored,
+    and the error says how many are missing.
     """
     score = score or SCORES[spec.score]
     store, label = Path(store), getattr(model, "label", "")
-    known = {}
-    if store.exists():
-        for line in store.read_text(encoding="utf8").splitlines():
-            r = json.loads(line)
-            known[r["key"]] = r["answer"]
+    known = _stored(store)
     jobs = []
     for i in range(spec.design.runs):
         for j, item in enumerate(spec.items):
@@ -107,15 +123,27 @@ def run(
     order = np.random.default_rng(rng).permutation(len(todo))
     queue = [list(todo.values())[i] for i in order]
 
-    def one(job):
-        return job, model(job[2], **job[3])
-
+    failed: Exception | None = None
     with store.open("a", encoding="utf8") as f, ThreadPoolExecutor(workers) as pool:
-        for job, answer in pool.map(one, queue):
-            known[job[4]] = answer
+        waiting = {pool.submit(model, job[2], **job[3]): job for job in queue}
+        for done in as_completed(waiting):
+            job = waiting[done]
+            if done.cancelled():
+                continue
+            if done.exception() is not None:
+                failed = failed or done.exception()
+                for other in waiting:  # send nothing more; calls under way are still collected
+                    other.cancel()
+                continue
+            known[job[4]] = answer = done.result()
             line = {"key": job[4], "model": label, "run": job[0], "item": job[1], "answer": answer}
             f.write(json.dumps(line, ensure_ascii=False) + "\n")
             f.flush()
+    if failed is not None:
+        left = sum(job[4] not in known for job in queue)
+        raise RuntimeError(
+            f"{failed} - {len(queue) - left} answers are stored, {left} are missing: run again"
+        ) from failed
     Y = np.empty((spec.design.runs, len(spec.items)))
     for i, j, _, _, key in jobs:
         Y[i, j] = score(known[key], spec.items[j])
